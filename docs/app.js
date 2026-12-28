@@ -30,7 +30,66 @@ const ZONE_CN_SHORT = { A: "Home", B: "CBD", M: "Link", D: "Hub" };
 const ZONE_CN_FULL = { A: "Residential", B: "Central business district", M: "Connecting corridor", D: "Transport hub" };
 const ZONE_STROKE = { A: "#b9d5ee", B: "#ebd19a", M: "#dcdedf", D: "#d8c4f8" };
 
-let currentDataset = "shenzhen";
+const currentDataset = "shenzhen";
+const fleetTabs = document.getElementById("fleetTabs");
+const defaultFleet = 10000;
+const fleetSizes = [2000,4000,5000,6000,8000,10000,12000,14000,15000,16000,18000,20000];
+const fleetLabel = n => n.toLocaleString("en-US");
+for (const n of fleetSizes) {
+  const tab=document.createElement("button");
+  tab.type="button";
+  tab.id="fleet-"+n;
+  tab.dataset.fleet=String(n);
+  tab.textContent=fleetLabel(n);
+  tab.setAttribute("role","tab");
+  tab.setAttribute("aria-controls","fleetPanel");
+  fleetTabs.append(tab);
+}
+
+function revealFleetTab(tab) {
+  const bar=fleetTabs.getBoundingClientRect();
+  const box=tab.getBoundingClientRect();
+  if (box.left<bar.left+2 || box.right>bar.right-2) {
+    fleetTabs.scrollLeft+=(box.left+box.right-bar.left-bar.right)/2;
+  }
+}
+
+function selectFleetTab(n) {
+  const active=document.getElementById("fleet-"+n);
+  for (const tab of fleetTabs.children) {
+    tab.setAttribute("aria-selected",String(tab===active));
+    tab.tabIndex=tab===active ? 0 : -1;
+  }
+  document.getElementById("fleetPanel").setAttribute("aria-labelledby",active.id);
+  revealFleetTab(active);
+}
+
+function initFleetTabs() {
+  selectFleetTab(defaultFleet);
+  fleetTabs.addEventListener("click", event=>{
+    const tab=event.target.closest("[data-fleet]");
+    if (tab && !loadingFleet) loadFleet(Number(tab.dataset.fleet));
+  });
+  fleetTabs.addEventListener("keydown", event=>{
+    const buttons=Array.from(fleetTabs.children);
+    const index=buttons.indexOf(event.target);
+    if (index<0 || loadingFleet) return;
+    const target={ArrowLeft:(index+buttons.length-1)%buttons.length,
+      ArrowRight:(index+1)%buttons.length,Home:0,End:buttons.length-1}[event.key];
+    if (target===undefined) return;
+    event.preventDefault();
+    buttons[target].focus({preventScroll:true});
+    revealFleetTab(buttons[target]);
+  });
+  new ResizeObserver(()=>{
+    const active=fleetTabs.querySelector('[aria-selected="true"]');
+    if (active) revealFleetTab(active);
+  }).observe(fleetTabs);
+}
+
+let referenceData = null;
+let loadingFleet = false;
+const fleetPath = n => n===defaultFleet ? "" : n+"/";
 let showVehicles = true;
 let showStations = true;
 const hiddenVehicleStates = new Set();
@@ -54,7 +113,17 @@ const hexModeTabs = document.getElementById("hexModeTabs");
 let totalDemandPerNode = [];
 let totalDemandMax = 1;
 let channel = 0;
-let requestedPolicy = null;
+const loadStatus=document.getElementById("loadStatus");
+let pendingPolicy=null;
+function showLoadStatus(message, loading=true) {
+  loadStatus.classList.toggle("loading",loading);
+  loadStatus.replaceChildren(message);
+  loadStatus.hidden=false;
+}
+function hideLoadStatus() {
+  loadStatus.hidden=true;
+  loadStatus.classList.remove("loading");
+}
 const playBtn = document.getElementById("playBtn");
 const speedTabs = document.getElementById("speedTabs");
 let speed = 10;
@@ -1496,6 +1565,8 @@ function initPolicyTables() {
   const benchmark=document.getElementById("benchmarkTable");
   const ablation=document.getElementById("ablationTable");
   const variants=appData.manifest.ablation_policies || [];
+  document.querySelector('[data-compare-mode="ablation"]').hidden = !variants.length;
+  if (!variants.length) comparisonMode="baseline";
   buildPolicyTable(benchmark,appData.manifest.policies);
   ablation.tHead?.remove();
   if(variants.length) {
@@ -1516,9 +1587,9 @@ function initPolicyTables() {
     buildPolicyTable(ablation,variants);
     document.getElementById("ablationCard").hidden=false;
   } else {
+    ablation.replaceChildren();
     document.getElementById("ablationCard").hidden=true;
   }
-  const status=document.getElementById("replayStatus");
   if (!policyTableListenerBound) {
     policyTableListenerBound = true;
     const middle = document.getElementById("midScroll");
@@ -1541,18 +1612,22 @@ function initPolicyTables() {
     middle.addEventListener("click",async e=>{
       hideMetricTip();
       const row=e.target.closest(".policy-table tr[data-policy]");
-      if(!row || row.querySelector("button")?.disabled) return;
+      if(loadingFleet || !row || row.querySelector("button")?.disabled) return;
       const pid=row.dataset.policy;
       setComparison(comparisonGroup(row));
-      status.hidden=true;
+      const request={pid};
+      pendingPolicy=request;
       try {
-        await loadPolicy(pid);
+        await loadPolicy(pid,request);
+        if (pendingPolicy===request) hideLoadStatus();
       } catch(error) {
-        if(requestedPolicy!==pid) return;
+        if(pendingPolicy!==request) return;
         const name=row.querySelector("button").firstChild.cloneNode(true);
-        status.replaceChildren(name,tr(" replay failed to load. Select the row to retry."));
-        status.hidden=false;
+        name.append(tr(" replay failed to load. Select the row to retry."));
+        showLoadStatus(name,false);
         console.error(error);
+      } finally {
+        if (pendingPolicy===request) pendingPolicy=null;
       }
     });
   }
@@ -1868,14 +1943,15 @@ function renderPanels() {
       canvas.width = canvas.width;
     }
   }
-  const rl = rep.rl_diagnostics;
+  // All fleet sizes use the same trained STG-HRL checkpoint.
+  const rl = currentPolicyId==="stg_hrl" ? referenceData.runs.stg_hrl.report.rl_diagnostics : null;
   document.querySelectorAll(".rl-only-card").forEach((el) => {
     el.hidden = !rl;
   });
   if (rl) {
     const hasFineRev = rl.fine_rev_steps && rl.fine_rev_vals && rl.fine_rev_vals.length > 2;
     const revLabels = hasFineRev ? rl.fine_rev_steps : rl.epochs.map((e) => `E${e}`);
-    const revVals = (hasFineRev ? rl.fine_rev_vals : rl.eval_net_revenue).map((v) => v / (appData?.veh_days || 640.0));
+    const revVals = (hasFineRev ? rl.fine_rev_vals : rl.eval_net_revenue).map((v) => v / referenceData.veh_days);
     drawSimpleMultiSeries("rlEvalRevChart", revLabels, [
       { name: "Net", color: "#3C5488", values: revVals },
     ], tr("CNY per taxi"), hasFineRev ? tr("Training day") : tr("Episode"), { band: true });
@@ -2154,21 +2230,32 @@ async function loadData(file) {
   return new Response(stream).json();
 }
 
-async function loadPolicy(pid) {
-  requestedPolicy = pid;
+async function readReplay(data,meta) {
+  const n=data.manifest.num_vehicles;
+  const replay=await loadData(fleetPath(n)+meta.frames_file);
+  if (replay.policy_id!==meta.policy_id || replay.meta?.num_vehicles!==n ||
+      replay.seed!==meta.representative_seed || !replay.frames?.length ||
+      replay.frames[0].t!==0 || replay.frames.at(-1).t!==replay.total_minutes-1 ||
+      replay.frames.some((f,i)=> (i>0 && f.t<=replay.frames[i-1].t) || f.sc.reduce((a,b)=>a+b,0)!==n)) {
+    throw new Error("Replay does not match the selected simulation");
+  }
+  return replay;
+}
+
+async function loadPolicy(pid,request=null) {
   const allP = [...appData.manifest.policies, ...(appData.manifest.ablation_policies || [])];
   const pMeta = allP.find((p) => p.policy_id === pid);
   if (!pMeta) return;
-  const statusEl = document.getElementById("replayStatus");
   if (!frameCache[pid]) {
-    statusEl.replaceChildren(policyLabel(replayMessage(pid)));
-    statusEl.hidden = false;
-    const replay = await loadData(pMeta.frames_file);
-    if (appData.dataset!==currentDataset || pMeta!==[...appData.manifest.policies,...(appData.manifest.ablation_policies||[])].find(p=>p.policy_id===pid)) return;
-    if (!replay.frames?.length || replay.policy_id !== pid) throw new Error("Invalid replay for "+pid);
+    showLoadStatus(policyLabel(replayMessage(pid)));
+    const data=appData;
+    const replay=await readReplay(data,pMeta);
+    if (data!==appData || pendingPolicy!==request || loadingFleet) return;
+    // Keep only a few parsed replays in memory. The browser caches compressed files.
+    const cached=Object.keys(frameCache);
+    if(cached.length>=3) delete frameCache[cached[0]];
     frameCache[pid] = replay;
   }
-  if (requestedPolicy !== pid) return;
   if(currentPolicyId!==pid) {
     selectedVehicle=null;
     vehiclePanel.hidden=true;
@@ -2179,7 +2266,6 @@ async function loadPolicy(pid) {
   }
   currentPolicyId = pid;
   currentFrames = frameCache[pid];
-  if (statusEl) statusEl.hidden=true;
   syncPolicySelection();
   computeTotalDemand(currentFrames);
   updateScale();
@@ -2269,7 +2355,7 @@ function setPlaying(enabled) {
 }
 
 function animLoop(ts) {
-  if (playing && !scrubbing && currentFrames?.frames.length && !document.hidden) {
+  if (playing && !loadingFleet && !scrubbing && currentFrames?.frames.length && !document.hidden) {
     // Never jump ahead to compensate for a stalled or backgrounded browser.
     const elapsed = lastTickMs === null ? 0 : Math.min(75, Math.max(0, ts - lastTickMs));
     lastTickMs = ts;
@@ -2284,30 +2370,55 @@ function animLoop(ts) {
   requestAnimationFrame(animLoop);
 }
 
-async function loadDataset(ds) {
-  currentDataset = ds;
-  // On 2,170-hex Shenzhen map, hide 614 static station markers by default so moving vehicles stand out clearly
-  showStations = (ds !== "shenzhen");
-  syncVehicleLegendUI();
-  document.querySelectorAll("#datasetTabs button").forEach(b => b.classList.toggle("active", b.dataset.dataset === ds));
-  const statusEl = document.getElementById("replayStatus");
-  statusEl.textContent = isZh() ? "正在加载统计数据…" : "Loading statistics…";
-  statusEl.hidden = false;
-  const payload = await loadData("metrics.json");
-  if (ds!==currentDataset) return;
-  statusEl.hidden = true;
-  appData = payload;
-  frameCache = {};
-  currentPolicyId = null;
-  currentFrames = null;
-  playMinute = 0;
-  initPolicyTables();
-  document.getElementById("benchmarkTable").title = ds==="shenzhen" ? tr("30 Sep 2019 · Three runs, mean and sample SD for daily net revenue per taxi") : "";
-  document.getElementById("ablationTable").title = ds==="shenzhen" ? tr("Table 3 · Means across matched runs") : "";
-  document.getElementById("activePolicy").title=ds==="shenzhen" ? tr("Replay seed 43 · 300 trajectories shown from 10,000 taxis") : "";
-  document.getElementById("hourlyOrdersCompareChart").title=ds==="shenzhen" ? tr("Hourly completed orders for replay seed 43") : "";
-  const defaultPid = appData.runs["stg_hrl"] ? "stg_hrl" : (appData.runs["or"] ? "or" : appData.manifest.policies.find((p) => !p.is_upper_bound)?.policy_id);
-  if (defaultPid) await loadPolicy(defaultPid);
+function fleetLoadingMessage() {
+  const count=fleetLabel(Number(fleetTabs.querySelector('[aria-selected="true"]').dataset.fleet));
+  return isZh() ? "正在加载 "+count+" 辆车的回放…" : "Loading replay for "+count+" taxis…";
+}
+
+async function loadFleet(n) {
+  if (loadingFleet || n===appData?.manifest.num_vehicles) return;
+  if (!referenceData && n!==defaultFleet) n=defaultFleet;
+  const workspace=document.querySelector(".workspace");
+  loadingFleet=true;
+  pendingPolicy=null;
+  selectFleetTab(n);
+  fleetTabs.setAttribute("aria-busy","true");
+  workspace.inert=true;
+  workspace.setAttribute("aria-busy","true");
+  showLoadStatus(fleetLoadingMessage());
+  try {
+    const payload=n===defaultFleet && referenceData ? referenceData : await loadData(fleetPath(n)+"metrics.json");
+    const manifest=payload.manifest;
+    if (!payload.complete || manifest.num_vehicles!==n || !payload.runs.stg_hrl) throw new Error("Invalid fleet data");
+    if(n===defaultFleet) referenceData=payload;
+    else manifest.grid=referenceData.manifest.grid;
+    const pid=payload.runs[currentPolicyId] ? currentPolicyId : "stg_hrl";
+    const meta=[...manifest.policies,...manifest.ablation_policies].find(p=>p.policy_id===pid);
+    const replay=await readReplay(payload,meta);
+
+    // Commit the tables and the selected replay together, keeping the playback time.
+    appData=payload;
+    frameCache={[pid]:replay};
+    currentPolicyId=null;
+    hiddenComparePolicies.clear();
+    if(!manifest.ablation_policies.some(p=>p.policy_id===pid)) comparisonMode="baseline";
+    initPolicyTables();
+    refreshDataLabels();
+    await loadPolicy(pid);
+    hideLoadStatus();
+  } catch (error) {
+    selectFleetTab(appData?.manifest.num_vehicles ?? defaultFleet);
+    showLoadStatus(appData
+      ? (isZh() ? "加载失败，已保留原车队。请重新选择。" : "Load failed. Previous fleet retained. Select again to retry.")
+      : (isZh() ? "无法加载数据，请刷新重试。" : "Unable to load data. Refresh to retry."),false);
+    console.error(error);
+  } finally {
+    loadingFleet=false;
+    fleetTabs.removeAttribute("aria-busy");
+    workspace.inert=false;
+    workspace.removeAttribute("aria-busy");
+    lastTickMs=null;
+  }
 }
 
 function syncVehicleLegendUI() {
@@ -2347,11 +2458,7 @@ async function init() {
     renderGridFrame();
   });
   syncVehicleLegendUI();
-  document.getElementById("datasetTabs")?.addEventListener("click", e => {
-    const btn = e.target.closest("[data-dataset]");
-    if (!btn || btn.dataset.dataset!=="shenzhen" || btn.dataset.dataset === currentDataset) return;
-    loadDataset(btn.dataset.dataset);
-  });
+  initFleetTabs();
   bindLayerTabs(hexModeTabs, tab => {
     hexColorMode = tab.dataset.hexMode;
     if (hexColorMode !== "commands") lastCityLayer = hexColorMode;
@@ -2432,14 +2539,7 @@ async function init() {
   });
 
   refreshDataLabels();
-  try {
-    await loadDataset("shenzhen");
-  } catch (error) {
-    const status = document.getElementById("replayStatus");
-    status.textContent = isZh() ? "无法加载数据，请刷新重试。" : "Unable to load data. Refresh to retry.";
-    status.hidden = false;
-    console.error(error);
-  }
+  await loadFleet(defaultFleet);
   setTabVisibility();
   requestAnimationFrame(animLoop);
 }
@@ -2448,8 +2548,13 @@ function refreshDataLabels() {
   document.title=isZh() ? "深圳电动出租车调度与充电" : "Shenzhen | Electric Taxi Dispatch and Charging";
   document.querySelectorAll("[data-jump-day]").forEach(btn=>btn.textContent=dayLabel(+btn.dataset.jumpDay+1));
   document.getElementById("benchmarkTable").title = tr("30 Sep 2019 · Three runs, mean and sample SD for daily net revenue per taxi");
-  document.getElementById("ablationTable").title = tr("Table 3 · Means across matched runs");
-  document.getElementById("activePolicy").title=tr("Replay seed 43 · 300 trajectories shown from 10,000 taxis");
+  const size=appData?.manifest.num_vehicles ?? defaultFleet;
+  document.getElementById("ablationTable").title = size===defaultFleet ? tr("Table 3 · Means across matched runs") : tr("Means across matched runs");
+  document.getElementById("activePolicy").title=isZh()
+    ? "回放种子 43 · 展示 "+fleetLabel(size)+" 辆车中的 300 辆"
+    : "Replay seed 43 · 300 trajectories shown from "+fleetLabel(size)+" taxis";
+  if (loadingFleet) showLoadStatus(fleetLoadingMessage());
+  else if (pendingPolicy) showLoadStatus(policyLabel(replayMessage(pendingPolicy.pid)));
   document.getElementById("hourlyOrdersCompareChart").title=tr("Hourly completed orders for replay seed 43");
   commandTab.title=commandTab.disabled ? tr("No regional policy signals in this replay") : tr("Regional opportunity value");
 }
@@ -2469,9 +2574,6 @@ function applyLanguage(lang, save) {
     if(currentPolicyId) {
       renderPanels();
       if(currentFrames)renderGridFrame();
-      if (requestedPolicy && requestedPolicy!==currentPolicyId) {
-        document.getElementById("replayStatus").replaceChildren(policyLabel(replayMessage(requestedPolicy)));
-      }
     }
   }
 }

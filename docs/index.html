@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Shenzhen | Electric Taxi Dispatch</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='10' fill='%231c5dcc'/%3E%3Cpath d='M8 24h10V12h10' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?rev=9b086cc123" />
 </head>
 <body>
   <header>
@@ -17,8 +17,10 @@
         <circle cx="9" cy="24" r="3" fill="white"/><circle cx="27" cy="12" r="3" fill="#83f3e0"/>
       </svg>
       <h1>Electric Taxi Dispatch</h1>
-      <div class="dataset-tabs" id="datasetTabs" role="tablist" aria-label="Simulation dataset">
-        <button type="button" role="tab" data-dataset="shenzhen" class="active">Shenzhen (2,170 cells · 10,000 taxis)</button>
+      <span class="city-label">Shenzhen (2,170 cells)</span>
+      <div class="dataset-tabs">
+        <span id="fleetLabel">Fleet size</span>
+        <div id="fleetTabs" role="tablist" aria-labelledby="fleetLabel"></div>
       </div>
     </div>
     <div class="header-actions">
@@ -48,7 +50,8 @@
     </div>
   </header>
 
-  <div class="workspace">
+  <div id="loadStatus" role="status" class="loading" aria-live="polite">Loading…</div>
+  <div class="workspace" role="tabpanel" id="fleetPanel">
     <!-- Grid, playback and demand -->
     <div class="left-pane">
       <div class="card simulation">
@@ -222,7 +225,6 @@
               </div>
             </div>
           </div>
-          <div id="replayStatus" role="status" hidden></div>
         </div>
       </div>
     </div>
@@ -284,7 +286,7 @@
       <path d="M90.741 54.309L89.695 54.386V54.637C90.162 54.637 90.218 54.686 90.218 55.028V58.598C90.218 58.898 90.148 58.898 89.695 58.898V59.149C89.709 59.149 90.197 59.121 90.476 59.121C90.741 59.121 90.999 59.128 91.264 59.149V58.898C90.81 58.898 90.741 58.898 90.741 58.598V54.309Z"/>
     </svg>
   </template>
-  <script src="language.js"></script>
-  <script src="app.js?rev=333a7cd75a"></script>
+  <script src="language.js?rev=9197875bb6"></script>
+  <script src="app.js?rev=14cd404f86"></script>
 </body>
 </html>
