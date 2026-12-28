@@ -18,6 +18,7 @@ Explore how dispatch and charging policies affect simulated fleets of 2,000 to 2
 - Select a fleet size using the tabs in the header. On narrow screens, swipe across the tabs to see all sizes. The dashboard keeps the current simulation time and strategy when available. For a strategy absent from the selected fleet, it switches to STG-HRL.
 - Select a strategy or ablation in a table to load its replay. Hover over a row to highlight its curves and over a metric to see its definition.
 - Switch map layers, inspect individual taxis, or drag the timeline to compare conditions throughout the day.
+- Click the color bar to preview new limits for a map layer. Apply saves the range across fleet sizes and policies on this browser. Reset restores the default for the current layer.
 - Switch between English and Chinese in the header. Display settings control vehicle trails and marker size.
 
 The comparison tables summarize three simulation runs with seeds 42, 43 and 44. Each replay shows 300 simulated taxi trajectories from seed 43. The hourly completed-order chart uses the same replay. The data directory contains dashboard statistics and simulated replay frames.

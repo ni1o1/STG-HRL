@@ -275,6 +275,124 @@ function bindLayerTabs(group, select) {
   });
 }
 
+const scaleEditor = document.getElementById("scaleEditor");
+const scaleButton = document.getElementById("mapKey");
+const scaleMin = document.getElementById("scaleMin");
+const scaleMax = document.getElementById("scaleMax");
+const scaleApply = document.getElementById("scaleApply");
+const scaleHint = document.getElementById("scaleHint");
+const scaleStorage = "taxi-dashboard.mapScales";
+let customScales = {};
+let scaleDraft = null;
+const scaleFormat = new Intl.NumberFormat("en-US",{maximumFractionDigits:3,useGrouping:false});
+try {
+  const saved=JSON.parse(localStorage.getItem(scaleStorage));
+  if (saved && typeof saved==="object" && !Array.isArray(saved)) customScales=saved;
+} catch {}
+
+function scaleSpec() {
+  switch(hexColorMode) {
+    case "balance": return {key:"balance",defaults:[-20,20],diverging:true};
+    case "station_occ": return {key:"station_occ",defaults:[0,100],percent:true};
+    case "station_queue": return {key:"station_queue",defaults:[0,15]};
+    case "commands": return currentFrames?.regional_values
+      ? {key:"valueCNY",defaults:[0,currentFrames.value_scale || 120]}
+      : {key:"valuePct",defaults:[0,100],percent:true};
+    default: return {key:"demand",defaults:[0,30]};
+  }
+}
+function validScale(spec,pair) {
+  if (!Array.isArray(pair) || pair.length!==2 || !pair.every(Number.isFinite)) return false;
+  const [low,high]=pair;
+  return high>low && (spec.diverging ? low<0 && high>0 : low>=0) &&
+    (!spec.percent || high<=100);
+}
+function activeScale(spec) {
+  if (scaleDraft?.key===spec.key) return scaleDraft.values;
+  return validScale(spec,customScales[spec.key]) ? customScales[spec.key] : spec.defaults;
+}
+function scalePosition(value,low,high) {
+  // Keep a zero supply gap white even when the two endpoints are asymmetric.
+  if (low<0) return .5 + .5*value/(value<0 ? -low : high);
+  return (value-low)/(high-low);
+}
+function scaleLabels(spec) {
+  const [low,high]=activeScale(spec);
+  const fmt=v=>scaleFormat.format(v)+(spec.percent ? "%" : "");
+  if (spec.diverging) return [
+    isZh() ? "余 "+fmt(-low)+"+" : fmt(-low)+"+ extra",tr("Even"),
+    isZh() ? "缺 "+fmt(high)+"+" : fmt(high)+"+ short"
+  ];
+  return [(low>0 ? "≤" : "")+fmt(low),fmt(low+(high-low)/2),fmt(high)+(spec.percent && high===100 ? "" : "+")];
+}
+function positionScaleEditor() {
+  if (!scaleEditor.matches(":popover-open")) return;
+  const box=scaleButton.getBoundingClientRect();
+  const {offsetWidth:w,offsetHeight:h}=scaleEditor;
+  const y=box.top>=h+18 ? box.top-h-8 : Math.min(box.bottom+8,innerHeight-h-10);
+  scaleEditor.style.left=Math.max(10,Math.min(box.left,document.documentElement.clientWidth-w-10))+"px";
+  scaleEditor.style.top=Math.max(10,y)+"px";
+}
+function showRangeHint(spec,ok) {
+  const zh=isZh();
+  scaleApply.disabled=!ok;
+  scaleHint.classList.toggle("invalid",!ok);
+  if (!ok) {
+    scaleHint.textContent=spec.diverging
+      ? (zh?"最小值须小于 0，最大值须大于 0。":"Choose a negative minimum and a positive maximum.")
+      : spec.percent ? (zh?"请满足 0 ≤ 最小值 < 最大值 ≤ 100。":"Use 0 ≤ minimum < maximum ≤ 100.")
+      : (zh?"最小值须非负，且小于最大值。":"Use 0 ≤ minimum < maximum.");
+  } else {
+    scaleHint.textContent=spec.diverging ? (zh?"负值表示车辆富余，正值表示车辆短缺。":"Negative values indicate surplus taxis, positive values a shortage.")
+      : (zh?"超出范围的数值使用两端的颜色。":"Values outside the range use the endpoint colors.");
+  }
+}
+function previewScale() {
+  const spec=scaleSpec();
+  const values=[scaleMin.valueAsNumber,scaleMax.valueAsNumber];
+  const ok=validScale(spec,values);
+  showRangeHint(spec,ok);
+  if (ok) {
+    scaleDraft={key:spec.key,values};
+    updateScale();
+    renderGridFrame();
+  }
+  positionScaleEditor();
+}
+function commitScale(reset) {
+  const key=scaleSpec().key;
+  if (reset) delete customScales[key];
+  else {
+    const values=[scaleMin.valueAsNumber,scaleMax.valueAsNumber];
+    if (!validScale(scaleSpec(),values)) return;
+    customScales[key]=values;
+  }
+  try {localStorage.setItem(scaleStorage,JSON.stringify(customScales));} catch {}
+  scaleEditor.hidePopover();
+}
+scaleEditor.addEventListener("beforetoggle",event=>{
+  scaleDraft=null;
+  if (event.newState==="open") {
+    const spec=scaleSpec();
+    const [low,high]=activeScale(spec);
+    scaleMin.value=low;
+    scaleMax.value=high;
+    document.getElementById("scaleMetric").textContent=document.getElementById("scaleTitle").textContent;
+    showRangeHint(spec,true);
+  } else {
+    updateScale();
+    renderGridFrame();
+  }
+});
+scaleEditor.addEventListener("toggle",positionScaleEditor);
+scaleEditor.addEventListener("input",previewScale);
+scaleEditor.addEventListener("submit",event=>{event.preventDefault();commitScale(false);});
+document.getElementById("scaleReset").addEventListener("click",()=>commitScale(true));
+document.getElementById("scaleCancel").addEventListener("click",()=>scaleEditor.hidePopover());
+window.addEventListener("resize",positionScaleEditor);
+window.addEventListener("scroll",positionScaleEditor,true);
+
+
 function updateScale() {
   const showCommands = hexColorMode === "commands";
   const regional = currentDataset === "shenzhen";
@@ -297,31 +415,20 @@ function updateScale() {
     return;
   }
   mapKey.hidden = false;
-  let labels, css;
-  if (showCommands && regional) {
-    const limit=currentFrames?.value_scale || 100;
-    labels=[currentFrames?.regional_values ? tr("Opportunity value (CNY)") : tr("Relative value (%)"),"0",String(limit/2),String(limit)];
-    css=CMD_RAMPS[0].css;
-  } else if (showCommands) {
-    const ramp = CMD_RAMPS[channel] || CMD_RAMPS[0];
-    labels = [ramp.name, "0", "0.5", "1.0"];
-    css = ramp.css;
-  } else if (hexColorMode === "balance") {
-    labels = [currentDataset==="shenzhen" && !currentFrames?.slot_counts && !currentFrames?.frames[0]?.idle ? tr("Open requests − sampled idle taxis") : tr("Open requests − idle taxis"), tr("5+ extra"), tr("Even"), tr("5+ short")];
-    css = MODE_RAMPS.balance.css;
-  } else if (hexColorMode === "demand") {
-    labels = [currentDataset==="shenzhen" ? tr("Requests (10 min)") : tr("Requests (20 min)"), "0", "5", "10+"];
-    css = MODE_RAMPS.demand.css;
-  } else if (hexColorMode === "station_occ") {
-    labels = [tr("Charger occupancy"), "0%", "50%", "100%"];
-    css = MODE_RAMPS.station_occ.css;
-  } else if (hexColorMode === "station_queue") {
-    labels = [tr("Taxis in queue"), "0", "4", "8+"];
-    css = MODE_RAMPS.station_queue.css;
-  } else {
-    labels = [tr("Total requests"), "0", String(Math.round(totalDemandMax / 2)), String(totalDemandMax)];
-    css = MODE_RAMPS.total_demand.css;
-  }
+  const spec=scaleSpec();
+  const [low,mid,high]=scaleLabels(spec);
+  const title={
+    balance:tr("Open requests − idle taxis"),
+    demand:tr("Requests (10 min)"),
+    station_occ:tr("Charger occupancy"),
+    station_queue:tr("Taxis in queue"),
+    valueCNY:tr("Opportunity value (CNY)"),
+    valuePct:tr("Relative value (%)")
+  }[spec.key];
+  const css=showCommands ? CMD_RAMPS[0].css : MODE_RAMPS[hexColorMode].css;
+  const labels=[title,low,mid,high];
+  mapKey.toggleAttribute("data-custom",validScale(spec,customScales[spec.key]));
+  mapKey.setAttribute("aria-label",tr("Adjust color scale")+" · "+title+" · "+low+" · "+high);
   ["scaleTitle","scaleLow","scaleMid","scaleHigh"].forEach((id,i) => {
     document.getElementById(id).textContent = tr(labels[i]);
   });
@@ -633,6 +740,8 @@ function renderGridFrame() {
   const idle = counts ? counts.map(v=>v[0]) : fr.idle || idleCounts(fr.v, nodeXY);
   const openCounts = counts ? counts.map(v=>v[1]) : fr.on;
   let hoverNode = -1;
+  const [vmin,vmax]=activeScale(scaleSpec());
+  const scaled=value=>scalePosition(value,vmin,vmax);
   const cmdStops = (CMD_RAMPS[regional ? 0 : channel] || CMD_RAMPS[0]).stops;
   // Build fast node -> station index map for station_occ / station_queue layers
   let nodeToSt = null;
@@ -648,7 +757,7 @@ function renderGridFrame() {
     drawFlatHex(ctx, sx, sy, hexRad);
     if (hoverPoint && ctx.isPointInPath(hoverPoint[0]*window.devicePixelRatio,hoverPoint[1]*window.devicePixelRatio)) hoverNode=i;
     if (overlay) {
-      ctx.fillStyle = rampColor(cmdStops, regional ? commands[i]/(currentFrames.value_scale||100) : commands[i][channel]);
+      ctx.fillStyle = rampColor(cmdStops, regional ? scaled(commands[i]) : commands[i][channel]);
     } else if (hexColorMode === "station_occ") {
       const sid = nodeToSt.get(i);
       if (sid === undefined || !fr.st?.[sid]) {
@@ -656,7 +765,7 @@ function renderGridFrame() {
       } else {
         const [cap, ext, chg] = fr.st[sid];
         const ratio = Math.min(1, (ext + chg) / Math.max(1, cap));
-        ctx.fillStyle = rampColor(MODE_RAMPS.station_occ.stops, ratio);
+        ctx.fillStyle = rampColor(MODE_RAMPS.station_occ.stops, scaled(100*ratio));
       }
     } else if (hexColorMode === "station_queue") {
       const sid = nodeToSt.get(i);
@@ -664,11 +773,11 @@ function renderGridFrame() {
         ctx.fillStyle = "#f4f6f9";
       } else {
         const q = fr.st[sid][3] || 0;
-        ctx.fillStyle = q <= 0 ? "#e2e8f0" : rampColor(MODE_RAMPS.station_queue.stops, Math.min(1, q / 8));
+        ctx.fillStyle = rampColor(MODE_RAMPS.station_queue.stops, scaled(q));
       }
     } else {
-      ctx.fillStyle = hexColorMode === "balance" ? rampColor(MODE_RAMPS.balance.stops, (gap+5)/10)
-        : hexColorMode === "demand" ? rampColor(MODE_RAMPS.demand.stops, dmVal/10)
+      ctx.fillStyle = hexColorMode === "balance" ? rampColor(MODE_RAMPS.balance.stops, scaled(gap))
+        : hexColorMode === "demand" ? rampColor(MODE_RAMPS.demand.stops, scaled(dmVal))
         : hexColorMode === "total_demand" ? rampColor(MODE_RAMPS.total_demand.stops, (totalDemandPerNode[i]||0)/totalDemandMax)
         : ZONE_FILL[z];
     }
@@ -2264,6 +2373,7 @@ async function loadPolicy(pid,request=null) {
     detailFrame=null;
     hoverPoint=null;
   }
+  if (scaleEditor.matches(":popover-open")) scaleEditor.hidePopover();
   currentPolicyId = pid;
   currentFrames = frameCache[pid];
   syncPolicySelection();
@@ -2378,6 +2488,7 @@ function fleetLoadingMessage() {
 async function loadFleet(n) {
   if (loadingFleet || n===appData?.manifest.num_vehicles) return;
   if (!referenceData && n!==defaultFleet) n=defaultFleet;
+  if (scaleEditor.matches(":popover-open")) scaleEditor.hidePopover();
   const workspace=document.querySelector(".workspace");
   loadingFleet=true;
   pendingPolicy=null;
