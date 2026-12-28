@@ -2338,7 +2338,8 @@ function drawSimpleMultiSeries(canvasId, labels, seriesList, yLabel, xLabel, opt
 /* ==================== PLAYBACK ==================== */
 // Keep URLs relative so the dashboard also works under a project Pages path.
 async function loadData(file) {
-  const response = await fetch(`./data/${file}.gz`);
+  const revision = file.endsWith("metrics.json") ? "?rev=0465b2a94968" : "";
+  const response = await fetch(`./data/${file}.gz${revision}`);
   if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
   // Some hosts set Content-Encoding and the browser already decoded the body.
   const bytes = new Uint8Array(await response.arrayBuffer());
@@ -2520,7 +2521,6 @@ async function loadFleet(n) {
     frameCache={[pid]:replay};
     currentPolicyId=null;
     hiddenComparePolicies.clear();
-    if(!manifest.ablation_policies.some(p=>p.policy_id===pid)) comparisonMode="baseline";
     initPolicyTables();
     refreshDataLabels();
     await loadPolicy(pid);
