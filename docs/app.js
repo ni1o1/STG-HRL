@@ -174,7 +174,7 @@ function computeTotalDemand(framePayload) {
   }
   const totals = new Array(nNodes).fill(0);
   const frames = framePayload?.frames || [];
-  const stride = framePayload?.frame_stride_min || 3;
+  const stride = frames.length > 1 ? frames[1].t - frames[0].t : 3;
   const factor = stride / 20;
   for (const fr of frames) {
     const dm = fr.dm;
@@ -309,12 +309,23 @@ function initDisplaySettings() {
   update();
 }
 
-// Sample actual replay segments so trails stay local after seeking or switching strategy.
+// Find the last recorded sample at or before the requested time. The last interval
+// may be shorter than the others, and older exports can report a stale stride.
+function frameIndexAt(frames,minute) {
+  let lo=0, hi=frames.length;
+  while (lo+1<hi) {
+    const mid=(lo+hi)>>>1;
+    if (frames[mid].t<=minute) lo=mid;
+    else hi=mid;
+  }
+  return lo;
+}
+
 function vehiclePoint(frames,i,minute,toScreen,radius) {
-  const idx=Math.min(frames.length-1,Math.floor(minute/currentFrames.frame_stride_min));
+  const idx=frameIndexAt(frames,minute);
   const f=frames[idx], next=frames[idx+1] || f;
   const [x,y]=f.v[i], [nx,ny]=next.v[i];
-  const u=next===f ? 0 : (minute-f.t)/(next.t-f.t);
+  const u=next===f ? 0 : Math.max(0, Math.min(1,(minute-f.t)/(next.t-f.t)));
   const [px,py]=toScreen((x+(nx-x)*u)/100,(y+(ny-y)*u)/100);
   const angle=i*2.39996;
   const offset=(3+(i%6)*2.2)*Math.min(1,radius/26);
@@ -324,7 +335,11 @@ function vehiclePoint(frames,i,minute,toScreen,radius) {
 function paintTrails(ctx,frames,vehicles,positions,toScreen,radius) {
   if(!effects.trails || !effects.opacity || !playMinute) return;
   const start=Math.max(0,playMinute-effects.duration);
-  const stride=currentFrames.frame_stride_min;
+  const times=[];
+  for(let k=frameIndexAt(frames,playMinute); k>=0 && frames[k].t>start; k--) {
+    if(frames[k].t<playMinute) times.push(frames[k].t);
+  }
+  times.push(start);
   ctx.save();
   ctx.lineCap="round";
   ctx.lineWidth=effects.size*.4;
@@ -332,8 +347,7 @@ function paintTrails(ctx,frames,vehicles,positions,toScreen,radius) {
     if (hiddenVehicleStates.has(vehicle[2])) return;
     let end=playMinute;
     let [x,y]=positions[i];
-    while(end>start) {
-      const t=Math.max(start,(Math.ceil(end/stride)-1)*stride);
+    for(const t of times) {
       const [tx,ty]=vehiclePoint(frames,i,t,toScreen,radius);
       if(Math.hypot(x-tx,y-ty)>.1) {
         const color=STATE_COLORS[vehicle[2]];
@@ -444,11 +458,10 @@ function paintSelectedPath(ctx,frames,id,toScreen,hexRad,position) {
   const mode=pathRange.value;
   const start=mode==="all" ? 0 : mode==="day" ? Math.floor(playMinute/1440)*1440 :
     Math.max(0,playMinute-Number(mode));
-  const stride=currentFrames.frame_stride_min;
   const first=vehiclePoint(frames,id,start,toScreen,hexRad);
   const route=new Path2D();
   route.moveTo(...first);
-  for(let f=Math.floor(start/stride)+1;f<frames.length && frames[f].t<playMinute;f++) {
+  for(let f=frameIndexAt(frames,start)+1;f<frames.length && frames[f].t<playMinute;f++) {
     route.lineTo(...vehiclePoint(frames,id,frames[f].t,toScreen,hexRad));
   }
   route.lineTo(...position);
@@ -499,11 +512,11 @@ function renderGridFrame() {
   if (!appData || !currentFrames) return;
   const frames = currentFrames.frames;
   if (!frames || frames.length === 0) return;
-  const index = Math.min(Math.floor(playMinute/currentFrames.frame_stride_min), frames.length - 1);
+  const index = frameIndexAt(frames,playMinute);
   const fr = frames[index];
   const nextFr = frames[Math.min(index + 1, frames.length - 1)];
   const minute = Math.floor(playMinute);
-  const dt = Math.max(1, (nextFr.t ?? (fr.t + currentFrames.frame_stride_min)) - fr.t);
+  const dt = Math.max(1,nextFr.t-fr.t);
   const frac = nextFr === fr ? 0 : Math.max(0, Math.min(1, (minute - fr.t) / dt));
   const lerp = (a, b) => a + (b - a) * frac;
 
@@ -810,7 +823,7 @@ function demandAt(minute) {
 function seriesValue(item,minute) {
   if (item.key) return item.values[Math.floor(minute%1440/60)];
   if (item.state === undefined) return demandAt(minute);
-  return currentFrames.frames[Math.floor(minute/currentFrames.frame_stride_min)].sc[item.state];
+  return currentFrames.frames[frameIndexAt(currentFrames.frames,minute)].sc[item.state];
 }
 
 // Rasterize the full history once per selection, policy or viewport change.
