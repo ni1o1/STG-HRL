@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shenzhen | Electric Taxi Dispatch</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='10' fill='%231c5dcc'/%3E%3Cpath d='M8 24h10V12h10' fill='none' stroke='white' stroke-width='3'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="currentColor"/>
+        <path d="M12 5v26m12-26v26M5 12h26M5 24h26" stroke="white" opacity=".26"/>
+        <path d="M9 24h7a2 2 0 0 0 2-2v-8a2 2 0 0 1 2-2h7" stroke="white" fill="none" stroke-width="2.4"/>
+        <circle cx="9" cy="24" r="3" fill="white"/><circle cx="27" cy="12" r="3" fill="#83f3e0"/>
+      </svg>
+      <h1>Electric Taxi Dispatch</h1>
+      <div class="dataset-tabs" id="datasetTabs" role="tablist" aria-label="Simulation dataset">
+        <button type="button" role="tab" data-dataset="shenzhen" class="active">Shenzhen (2,170 cells · 10,000 taxis)</button>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div id="languageChoice" role="group" aria-label="Language">
+        <button type="button" data-lang="zh" lang="zh-CN" aria-pressed="false">中文</button>
+        <button type="button" data-lang="en" lang="en" aria-pressed="false">English</button>
+      </div>
+      <button class="gear" aria-label="Display settings" title="Display settings" popovertarget="displaySettings">
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 2h4l.65 2.4 1.7.95 2.4-.65 2 3.5-1.75 1.8v4l1.75 1.8-2 3.5-2.4-.65-1.7.95L14 22h-4l-.65-2.4-1.7-.95-2.4.65-2-3.5L5 14v-4L3.25 8.2l2-3.5 2.4.65 1.7-.95Z"/>
+          <circle cx="12" cy="12" r="3.6"/>
+        </svg>
+      </button>
+      <form id="displaySettings" popover>
+        <div class="settings-heading"><strong>Display settings</strong><button type="reset">Reset</button></div>
+        <label class="layer-switch"><input type="checkbox" role="switch" name="trails" checked>Vehicle trails</label>
+        <label>Trail duration <output for="trailLength"></output>
+          <input id="trailLength" name="duration" type="range" min="1" max="12" value="12" data-unit=" min">
+        </label>
+        <label>Trail opacity <output for="trailOpacity"></output>
+          <input id="trailOpacity" name="opacity" type="range" min="10" max="100" step="5" value="55" data-unit="%">
+        </label>
+        <label>Dot radius at full charge <output for="dotSize"></output>
+          <input id="dotSize" name="size" type="range" min="3" max="8" step="0.5" value="3" data-unit=" px">
+        </label>
+      </form>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- Grid, playback and demand -->
+    <div class="left-pane">
+      <div class="card simulation">
+        <div class="card-title scene-title">
+          <span>Live dispatch</span><span id="activePolicy"></span>
+          <span class="clock">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="8"/><path d="M10 5v5l3 2"/>
+            </svg>
+            <span id="timeReadout">Day 1 · 00:00</span>
+          </span>
+        </div>
+        <div class="map-layers" aria-label="Choose a layer">
+          <div class="layer-options" id="hexModeTabs" role="tablist" aria-label="Map layers">
+            <button type="button" role="tab" id="layerBalance" data-hex-mode="balance">Taxi supply gap</button>
+            <button type="button" role="tab" id="layerDemand" data-hex-mode="demand" class="active">Order volume</button>
+            <button type="button" role="tab" id="layerStOcc" data-hex-mode="station_occ">Charger occupancy</button>
+            <button type="button" role="tab" id="layerStQueue" data-hex-mode="station_queue">Charging queue length</button>
+            <button type="button" role="tab" id="layerCommands" data-hex-mode="commands" disabled title="No regional policy signals in this replay">Regional opportunity value</button>
+          </div>
+          <div id="cmdChannels" role="tablist" aria-label="Policy signal" hidden>
+            <button type="button" role="tab" id="cmdAccept" data-channel="0">Accept</button>
+            <button type="button" role="tab" id="cmdCharge" data-channel="1">Charge</button>
+            <button type="button" role="tab" id="cmdCruise" data-channel="2">Cruise</button>
+            <button type="button" role="tab" id="cmdPressure" data-channel="3">Pressure</button>
+          </div>
+        </div>
+        <div class="live-scene">
+          <div class="canvas-wrap" id="mapView" role="tabpanel" tabindex="0">
+            <div class="legend-row" id="vehicleLegend" aria-label="Toggle taxis and stations">
+              <button type="button" class="legend-item legend-btn" data-layer="vehicles" title="Toggle all taxis">Taxis</button>
+              <button type="button" class="legend-item legend-btn" data-state="0" title="Toggle idle taxis"><i class="dot" style="background:#94a3b8"></i>Idle</button>
+              <button type="button" class="legend-item legend-btn" data-state="1" title="Toggle taxis going to pickups"><i class="dot" style="background:#1f4e79"></i>Pickup</button>
+              <button type="button" class="legend-item legend-btn" data-state="2" title="Toggle occupied taxis"><i class="dot" style="background:#1b6e3a"></i>Occupied</button>
+              <button type="button" class="legend-item legend-btn" data-state="3" title="Toggle cruising taxis"><i class="dot" style="background:#6d28d9"></i>Cruise</button>
+              <button type="button" class="legend-item legend-btn" data-state="4" title="Toggle taxis going to charge"><i class="dot" style="background:#b45309"></i>To plug</button>
+              <button type="button" class="legend-item legend-btn" data-state="5" title="Toggle queuing taxis"><i class="dot" style="background:#b91c1c"></i>Queue</button>
+              <button type="button" class="legend-item legend-btn" data-state="6" title="Toggle charging taxis"><i class="dot" style="background:#0e7490"></i>Charge</button>
+            </div>
+            <div class="map-stage">
+              <canvas id="gridCanvas" aria-label="Live taxis and chargers. Select a taxi for details. Press Esc to exit."></canvas>
+              <div class="map-tooltip" id="mapTooltip" hidden></div>
+            </div>
+            <div class="map-scales">
+              <div class="map-key" id="mapKey">
+                <span id="scaleTitle"></span><i id="scaleBar"></i>
+                <div><span id="scaleLow"></span><span id="scaleMid"></span><span id="scaleHigh"></span></div>
+              </div>
+              <span class="size-key" aria-label="Larger dots indicate higher battery levels">SOC Low<i data-soc="20"></i><i data-soc="60"></i><i data-soc="100"></i>High</span>
+            </div>
+          </div>
+          <div class="live-strip" id="fleetInfo" aria-label="Fleet statistics">
+            <div><div class="label">Net revenue <small>CNY</small></div><div class="val good" id="liveRev">-</div></div>
+            <div><div class="label">Mean SOC</div><div class="val" id="liveSoc">-</div></div>
+            <div><div class="label">Queue time <small>min</small></div><div class="val" id="liveQueue">-</div></div>
+            <div><div class="label">Occupied / Pickup</div><div class="val" id="liveServe">-</div></div>
+            <div><div class="label">Cruising</div><div class="val" id="liveCruise">-</div></div>
+            <div><div class="label">Charging / Queue</div><div class="val" id="liveCharge">-</div></div>
+          </div>
+          <div class="live-strip" id="vehicleInfo" aria-label="Selected taxi" hidden>
+            <div class="vehicle-head">
+              <button id="clearVehicle">‹ Fleet</button>
+              <div class="vehicle-nav">
+                <button id="prevVehicle" aria-label="Previous taxi">‹</button>
+                <strong id="vehicleName"></strong>
+                <button id="nextVehicle" aria-label="Next taxi">›</button>
+              </div>
+            </div>
+            <div><div class="label">Current SOC</div><div class="val" id="vehicleSoc"></div>
+              <meter min="0" max="100" id="socBar" aria-label="Current SOC"></meter>
+            </div>
+            <div><div class="label">Current state</div><div class="val" id="vehicleState"></div></div>
+            <div><div class="label">Total fare <small>CNY</small></div><div class="val" id="vehicleRevenue"></div></div>
+            <div title="Fares less empty travel, charging costs and low battery penalties"><div class="label">Net revenue <small>CNY</small></div><div class="val" id="vehicleNet"></div></div>
+            <div class="path-choice"><label class="label" for="pathRange">Trip history</label>
+              <select id="pathRange">
+                <option value="60">Last hour</option>
+                <option value="180" selected>Last 3 h</option>
+                <option value="day">Today</option>
+                <option value="all">All</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="timeline-box">
+          <div class="timeline-row">
+            <div class="demand-title">
+              <button data-trend="live" aria-pressed="true">Fleet and demand</button>
+              <button data-trend="hourly" aria-pressed="false">Charging and cruising</button>
+            </div>
+            <span id="liveDemandRate"></span>
+          </div>
+          <div class="timeline-content">
+            <div class="time-series">
+              <div class="time-plot">
+                <canvas id="demandLiveCanvas" aria-label="Daily demand and vehicle states"></canvas>
+                <input type="range" id="timeSlider" aria-label="Simulation time" min="0" max="0" value="0" />
+                <output id="timePreview" hidden></output>
+              </div>
+              <div class="day-jumps"></div>
+            </div>
+            <div class="trend-legend" role="group" aria-label="Toggle series"></div>
+          </div>
+          <div class="playback playback-footer">
+            <button id="playBtn" class="active">Pause</button>
+            <span class="speed-label">Speed</span>
+            <div class="speed-tabs" id="speedTabs" role="group" aria-label="Playback speed">
+              <button type="button" data-speed="1">1×</button>
+              <button type="button" data-speed="10" class="active">10×</button>
+              <button type="button" data-speed="50">50×</button>
+              <button type="button" data-speed="100">100×</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-resizer" data-resizer="0" role="separator" aria-orientation="vertical" aria-label="Resize left and center columns"></div>
+
+    <!-- Policy and ablation comparisons -->
+    <div class="mid-pane">
+      <div class="panel-scroll" id="midScroll">
+        <div class="tab-section visible" id="tab1">
+          <div class="comparison-tables">
+            <div class="card">
+              <div class="card-title"><span>Dispatch policies</span></div>
+              <div class="table-wrap"><table class="policy-table" id="benchmarkTable" aria-label="Dispatch policies">
+                <thead>
+                  <tr>
+                    <th>Policy</th>
+                    <th>Net<br>revenue<small>CNY ↑</small></th>
+                    <th>Trip<br>distance<small>km ↑</small></th>
+                    <th>Trip<br>time<small>h ↑</small></th>
+                    <th>Charge<br>time<small>h ↓</small></th>
+                    <th>Queue<br>time<small>h ↓</small></th>
+                    <th>Empty<br>distance<small>km ↓</small></th>
+                    <th>Empty<br>time<small>h ↓</small></th>
+                    <th>Idle<br>time<small>h</small></th>
+                    <th>Daily<br>CR<small>% ↑</small></th>
+                    <th title="Morning peak completion rate">AM<br>CR<small>% ↑</small></th>
+                    <th title="Evening peak completion rate">PM<br>CR<small>% ↑</small></th>
+                    <th>Final<br>SOC<small>% ↑</small></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table></div>
+            </div>
+            <div class="card" id="ablationCard" hidden>
+              <div class="card-title"><span>Ablation study</span></div>
+              <div class="table-wrap"><table class="policy-table" id="ablationTable" aria-label="Ablation study">
+                <tbody></tbody>
+              </table></div>
+            </div>
+          </div>
+          <div class="card" id="hourlyCompareCard">
+            <div class="hourly-compare-bar">
+              <div class="compare-mode-tabs" id="compareModeTabs" role="tablist" aria-label="Hourly comparison">
+                <button type="button" role="tab" data-compare-mode="baseline" class="active">Baseline comparison</button>
+                <button type="button" role="tab" data-compare-mode="ablation">Ablation comparison</button>
+              </div>
+              <div class="hourly-compare-legend" id="hourlyCompareLegend"></div>
+            </div>
+            <div class="hourly-compare-grid">
+              <div>
+                <canvas class="chart-canvas-compare" id="hourlyEmptyCompareChart"></canvas>
+                <div class="compare-subcap">(a) Hourly empty distance per taxi</div>
+              </div>
+              <div>
+                <canvas class="chart-canvas-compare" id="hourlyOrdersCompareChart"></canvas>
+                <div class="compare-subcap">(b) Orders completed per hour</div>
+              </div>
+            </div>
+          </div>
+          <div id="replayStatus" role="status" hidden></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-resizer" data-resizer="1" role="separator" aria-orientation="vertical" aria-label="Resize center and right columns"></div>
+
+    <!-- Right 1/3: Unified Charts-Only Diagnostic Panel -->
+    <div class="right-pane">
+      <div class="panel-scroll charts-only-grid" id="panelScroll">
+        <div class="card">
+          <div class="card-title"><span>SOC at plug-in (KDE)</span></div>
+          <canvas class="chart-canvas-sm" id="chargeSocKdeChart"></canvas>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Feasible actions</span></div>
+          <canvas class="chart-canvas-sm" id="feasibleChart"></canvas>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Action shares by time</span></div>
+          <canvas class="chart-canvas-sm" id="periodMixChart"></canvas>
+        </div>
+        <div class="card rl-only-card">
+          <div class="card-title"><span>Net revenue (<span class="math">ε</span> = 0)</span></div>
+          <canvas class="chart-canvas-sm" id="rlEvalRevChart"></canvas>
+        </div>
+        <div class="card rl-only-card">
+          <div class="card-title"><span>Training losses</span></div>
+          <canvas class="chart-canvas-sm" id="rlLossChart"></canvas>
+        </div>
+        <div class="card rl-only-card">
+          <div class="card-title"><span>Rewards</span></div>
+          <canvas class="chart-canvas-sm" id="rlRewardChart"></canvas>
+        </div>
+        <div class="card rl-only-card">
+          <div class="card-title"><span><span class="math">Q</span> distribution (KDE)</span></div>
+          <canvas class="chart-canvas-sm" id="rlQKdeChart"></canvas>
+        </div>
+        <div class="card rl-only-card">
+          <div class="card-title"><span>Gradient &amp; <span class="math">ε</span></span></div>
+          <canvas class="chart-canvas-sm" id="rlHygieneChart"></canvas>
+        </div>
+        <div class="card rl-only-card">
+          <div class="card-title"><span>Revenue by control</span></div>
+          <canvas class="chart-canvas-sm" id="unplugBarChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Typeset once with LaTeX and dvisvgm: \(\mathbf{H}^{\mathrm{global}}\) -->
+  <template id="hGlobalFormula">
+    <svg class="h-global" aria-hidden="true" focusable="false" fill="currentColor" viewBox="62.157 54.309 29.107 8.455">
+      <path d="M69.26 56.399H70.336V55.93C69.958 55.96 68.981 55.96 68.553 55.96S67.148 55.96 66.77 55.93V56.399H67.846V58.979H64.648V56.399H65.724V55.93C65.345 55.96 64.369 55.96 63.94 55.96S62.535 55.96 62.157 55.93V56.399H63.233V62.296H62.157V62.765C62.535 62.735 63.512 62.735 63.94 62.735S65.345 62.735 65.724 62.765V62.296H64.648V59.447H67.846V62.296H66.77V62.765C67.148 62.735 68.125 62.735 68.553 62.735S69.958 62.735 70.336 62.765V62.296H69.26V56.399Z"/>
+      <path d="M71.739 57.908C71.844 57.971 72.095 58.124 72.499 58.124C73.217 58.124 73.74 57.643 73.74 57.099C73.74 56.827 73.615 56.611 73.448 56.429C73.761 56.206 74.033 56.199 74.152 56.199C74.124 56.227 74.089 56.255 74.089 56.367C74.089 56.506 74.194 56.59 74.312 56.59C74.41 56.59 74.535 56.52 74.535 56.36S74.403 56.004 74.124 56.004C74.019 56.004 73.643 56.025 73.315 56.325C73.106 56.171 72.813 56.074 72.506 56.074C71.788 56.074 71.265 56.555 71.265 57.099C71.265 57.371 71.404 57.622 71.599 57.803C71.544 57.866 71.39 58.096 71.39 58.368C71.39 58.459 71.411 58.787 71.683 58.989C71.369 59.093 71.007 59.324 71.007 59.686C71.007 60.195 71.774 60.579 72.715 60.579C73.601 60.579 74.424 60.23 74.424 59.672C74.424 59.463 74.34 59.087 73.957 58.877C73.545 58.661 73.134 58.661 72.457 58.661C72.304 58.661 72.053 58.661 71.997 58.654C71.774 58.605 71.648 58.396 71.648 58.194C71.648 58.02 71.697 57.964 71.739 57.908ZM72.506 57.915C71.823 57.915 71.823 57.245 71.823 57.099C71.823 56.987 71.823 56.708 71.962 56.527C72.06 56.409 72.248 56.283 72.499 56.283C73.183 56.283 73.183 56.953 73.183 57.099C73.183 57.211 73.183 57.489 73.043 57.671C72.945 57.789 72.757 57.915 72.506 57.915ZM72.506 59.128C73.127 59.128 73.998 59.128 73.998 59.679C73.998 60.049 73.448 60.37 72.715 60.37S71.432 60.042 71.432 59.679C71.432 59.435 71.655 59.135 72.102 59.128H72.506Z"/>
+      <path d="M76.143 54.309L75.096 54.386V54.637C75.564 54.637 75.62 54.686 75.62 55.028V58.598C75.62 58.898 75.55 58.898 75.096 58.898V59.149C75.11 59.149 75.599 59.121 75.878 59.121C76.143 59.121 76.401 59.128 76.666 59.149V58.898C76.212 58.898 76.143 58.898 76.143 58.598V54.309Z"/>
+      <path d="M80.651 57.664C80.651 56.792 79.904 56.039 78.942 56.039S77.233 56.792 77.233 57.664C77.233 58.529 78 59.219 78.942 59.219S80.651 58.529 80.651 57.664ZM78.942 58.996C78.684 58.996 78.307 58.912 78.077 58.57C77.889 58.285 77.868 57.922 77.868 57.601C77.868 57.301 77.875 56.89 78.119 56.59C78.293 56.388 78.586 56.234 78.942 56.234C79.353 56.234 79.646 56.429 79.8 56.646C79.995 56.918 80.016 57.266 80.016 57.601S79.995 58.305 79.793 58.591C79.604 58.856 79.284 58.996 78.942 58.996Z"/>
+      <path d="M82.32 54.309L81.274 54.386V54.637C81.749 54.637 81.797 54.693 81.797 55.042V59.149H82.034L82.279 58.724C82.544 59.073 82.927 59.219 83.297 59.219C84.217 59.219 85.005 58.529 85.005 57.643C85.005 56.792 84.287 56.074 83.373 56.074C82.955 56.074 82.571 56.241 82.32 56.492V54.309ZM82.348 56.813C82.544 56.492 82.92 56.269 83.339 56.269C83.729 56.269 84.008 56.492 84.148 56.701C84.287 56.904 84.371 57.176 84.371 57.636C84.371 57.796 84.371 58.319 84.085 58.647C83.806 58.961 83.464 59.024 83.262 59.024C82.704 59.024 82.425 58.584 82.348 58.438V56.813Z"/>
+      <path d="M88.443 57.28C88.443 56.911 88.443 56.646 88.122 56.388C87.836 56.151 87.502 56.039 87.09 56.039C86.428 56.039 85.96 56.29 85.96 56.715C85.96 56.939 86.114 57.057 86.295 57.057C86.484 57.057 86.623 56.918 86.623 56.729C86.623 56.611 86.567 56.464 86.379 56.409C86.63 56.234 87.034 56.234 87.076 56.234C87.467 56.234 87.892 56.492 87.892 57.078V57.294C87.509 57.308 87.048 57.329 86.539 57.517C85.912 57.748 85.716 58.131 85.716 58.445C85.716 59.045 86.442 59.219 86.937 59.219C87.495 59.219 87.822 58.905 87.969 58.633C87.997 58.919 88.185 59.184 88.506 59.184C88.52 59.184 89.196 59.184 89.196 58.522V58.138H88.959V58.515C88.959 58.584 88.959 58.919 88.701 58.919S88.443 58.591 88.443 58.501V57.28ZM87.892 58.166C87.892 58.835 87.306 59.024 86.993 59.024C86.637 59.024 86.302 58.787 86.302 58.445C86.302 58.061 86.637 57.524 87.892 57.476V58.166Z"/>
+      <path d="M90.741 54.309L89.695 54.386V54.637C90.162 54.637 90.218 54.686 90.218 55.028V58.598C90.218 58.898 90.148 58.898 89.695 58.898V59.149C89.709 59.149 90.197 59.121 90.476 59.121C90.741 59.121 90.999 59.128 91.264 59.149V58.898C90.81 58.898 90.741 58.898 90.741 58.598V54.309Z"/>
+    </svg>
+  </template>
+  <script src="language.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
