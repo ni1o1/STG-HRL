@@ -1,6 +1,8 @@
 # STG-HRL
 
-[Open the interactive dashboard](https://ni1o1.github.io/STG-HRL/)
+[Interactive Visualization](https://ni1o1.github.io/STG-HRL/)
+
+The STG-HRL training and evaluation code will be released in this repository after publication of the paper.
 
 Explore how dispatch and charging policies affect a simulated fleet of 10,000 electric taxis across 2,170 cells in Shenzhen on 30 September 2019. The dashboard accompanies *Hierarchical reinforcement learning with shared urban representations for electric taxi dispatch and charging*.
 
@@ -9,7 +11,7 @@ Explore how dispatch and charging policies affect a simulated fleet of 10,000 el
 | Directory | Contents |
 | --- | --- |
 | [docs](docs/) | Interactive dashboard, comparison metrics and simulated replays |
-| [code](code/) | Reserved for the research implementation following publication |
+| [code](code/) | Reserved for training and evaluation code |
 
 ## Explore the results
 
