@@ -1499,7 +1499,9 @@ function describeMetrics(table, specs, isAblation) {
     for (const cell of row.cells) {
       const key = row.classList.contains("delta-row") ? "comparison" : keys[cell.cellIndex];
       if (!metricHelp[key]) continue;
-      cell.dataset.metric = key;
+      const dispatcher = key === "variant" && row.dataset.policy === "no_dispatcher";
+      cell.dataset.metric = dispatcher ? "dispatcherVariant" : key;
+      if (dispatcher) cell.querySelector("button").setAttribute("aria-description", metricHelp.dispatcherVariant[isZh() ? 0 : 1]);
       cell.title = "";
       if (header) {
         cell.scope = "col";

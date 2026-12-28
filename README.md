@@ -15,7 +15,7 @@ Explore how dispatch and charging policies affect simulated fleets of 2,000 to 2
 
 ## Explore the results
 
-- Select a fleet size using the tabs in the header. On narrow screens, swipe across the tabs to see all sizes. The dashboard keeps the current simulation time and strategy when available. For a strategy absent from the selected fleet, it switches to STG-HRL.
+- Select a fleet size using the tabs in the header. On narrow screens, swipe across the tabs to see all sizes. Changing the fleet size preserves the current simulation time and the selected strategy if available.
 - Select a strategy or ablation in a table to load its replay. Hover over a row to highlight its curves and over a metric to see its definition.
 - Switch map layers, inspect individual taxis, or drag the timeline to compare conditions throughout the day.
 - Click the color bar to preview new limits for a map layer. Apply saves the range across fleet sizes and policies on this browser. Reset restores the default for the current layer.
@@ -25,15 +25,16 @@ The comparison tables summarize three simulation runs with seeds 42, 43 and 44. 
 
 ## Replay coverage
 
-There are 101 distinct replays across 12 fleet sizes. The dashboard opens at 10,000 taxis.
+The dashboard opens at 10,000 taxis. The 12 fleet sizes include 136 distinct replays.
 
 | Fleet size | Dispatch policies | Additional ablation variants |
 | --- | ---: | ---: |
-| 10,000 | 12 | 8 |
-| 5,000 and 15,000 | 8 | 1 |
-| 2,000, 4,000, 6,000, 8,000, 12,000, 14,000, 16,000, 18,000 and 20,000 | 7 | 0 |
+| 2,000, 5,000, 10,000 and 15,000 | 12 | 8 |
+| 4,000, 6,000, 8,000, 12,000, 14,000, 16,000, 18,000 and 20,000 | 7 | 0 |
 
-All sizes include ST-DDQN, MFHRL, SMART-eFlo, Advisor-Student, Reactive-OR, MPC-OR and STG-HRL. The three fleets of 5,000, 10,000 and 15,000 taxis also include Myopic-OR and the ablation without the shared representation. Training diagnostics describe the same STG-HRL model across fleet sizes.
+The full model appears in both tables. Each ablation's revenue difference is measured against STG-HRL at the same fleet size and seed, then averaged across seeds. Training diagnostics refer to the same STG-HRL model across fleet sizes.
+
+For **w/o Dispatcher**, the 10,000-taxi table retains the paper’s original seed 42 result. The original checkpoint was unavailable, so the other fleets with ablations use a seed 42 model retrained with the same configuration as seeds 43 and 44. At 10,000 taxis, the retrained model yielded CNY 619.73 per taxi in daily net revenue, compared with CNY 609.39 for the archived run. All fleets with ablations share the same seed 43 and 44 checkpoints for this variant.
 
 ## Run locally
 

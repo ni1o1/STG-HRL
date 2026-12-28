@@ -290,6 +290,10 @@ setStaticLanguage();
 
 // Each definition follows the corresponding column in the simulation export.
 const metricHelp = {
+  dispatcherVariant: [
+    "移除调度器。种子 42 在 10,000 辆时使用论文原结果，其他规模使用重训模型。各档回放均使用种子 43。",
+    "This variant removes the dispatcher. Seed 42 uses the archived result for 10,000 taxis and a retrained model for other sizes. All replays use seed 43."
+  ],
   policy: ["悬停在策略行上可高亮两张图中的对应曲线，点击可切换车辆回放。", "Hover over a policy row to highlight its lines in both charts, or click to switch the replay."],
   variant: ["悬停在模型行上可高亮两张图中的对应曲线，点击可切换车辆回放。", "Hover over a model row to highlight its lines in both charts, or click to switch the replay."],
   rev_avg: ["每车日净收入为车费扣除空驶、充电、接入充电桩及低电量惩罚成本后的金额，表中显示三次实验的均值和标准差。", "Daily net revenue per taxi is fare income less empty travel, charging, plug-in costs and low-battery penalties, shown as the mean ± sample standard deviation across three runs."],
