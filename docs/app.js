@@ -325,13 +325,18 @@ function scaleLabels(spec) {
   ];
   return [(low>0 ? "≤" : "")+fmt(low),fmt(low+(high-low)/2),fmt(high)+(spec.percent && high===100 ? "" : "+")];
 }
-function positionScaleEditor() {
-  if (!scaleEditor.matches(":popover-open")) return;
-  const box=scaleButton.getBoundingClientRect();
-  const {offsetWidth:w,offsetHeight:h}=scaleEditor;
-  const y=box.top>=h+18 ? box.top-h-8 : Math.min(box.bottom+8,innerHeight-h-10);
-  scaleEditor.style.left=Math.max(10,Math.min(box.left,document.documentElement.clientWidth-w-10))+"px";
-  scaleEditor.style.top=Math.max(10,y)+"px";
+function positionScaleEditor(opening=false) {
+  if (opening!==true && !scaleEditor.matches(":popover-open")) return;
+  let box=scaleButton.getBoundingClientRect();
+  if (opening===true && innerHeight-box.bottom<238) {
+    scaleButton.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"});
+    box=scaleButton.getBoundingClientRect();
+  }
+  const top=box.bottom+8;
+  const width=scaleEditor.offsetWidth || Math.min(280,innerWidth-24);
+  scaleEditor.style.left=Math.max(10,Math.min(box.left,document.documentElement.clientWidth-width-10))+"px";
+  scaleEditor.style.top=top+"px";
+  scaleEditor.style.maxHeight=Math.max(0,innerHeight-top-10)+"px";
 }
 function showRangeHint(spec,ok) {
   const zh=isZh();
@@ -373,6 +378,7 @@ function commitScale(reset) {
 scaleEditor.addEventListener("beforetoggle",event=>{
   scaleDraft=null;
   if (event.newState==="open") {
+    positionScaleEditor(true);
     const spec=scaleSpec();
     const [low,high]=activeScale(spec);
     scaleMin.value=low;
